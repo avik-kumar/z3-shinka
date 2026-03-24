@@ -18,6 +18,7 @@ from run_config import (
     EVAL_WALL_TIMEOUT,
     apply_runtime_environment,
 )
+from initial import available_tactics_list
 
 
 def main():
@@ -48,12 +49,15 @@ Evolve the Z3 solver strategy in get_strategy() to maximize solve-rate on SMT-LI
 
 # BASELINE STRATEGY
 The starting strategy is minimal: primary_tactics = ["smt"]
-This means the plain Z3 Solver with no preprocessing or tactical composition.
-Your goal: enhance this baseline by adding intelligent preprocessing and chaining tactics sequentially with Then.
+Your goal: enhance this baseline by composing Z3 tactics sequentially to preprocess, simplify, and solve problems more effectively.
 
-# Z3 TACTICS & PRINCIPLES
-Z3 tactics are composable solvers that transform goals. Key tactics and reasoning:
+# TACTIC BUILDING BLOCKS
+You can chain any combination of these tactics in the primary_tactics list:
+{}
 
+Chain them in order: [tac1, tac2, tac3] means apply tac1, then tac2, then tac3 sequentially.
+
+# TACTIC SEMANTICS & COMPOSITION
 **Preprocessing & Simplification:**
 - "simplify": Rewrites goals to reduce complexity; almost always helps
 - "propagate-values": Removes redundant constraints; low cost, high impact
@@ -65,9 +69,13 @@ Z3 tactics are composable solvers that transform goals. Key tactics and reasonin
 - "qe": Quantifier elimination; essential for problems with quantifiers
 - "qfnra-nlsat": Handles nonlinear arithmetic; slower but covers harder cases
 - "sat": Direct SAT solving for propositional logic
+- "smt": Full SMT solver; fallback for general logic
 
-**Composition Operator:**
-- Then(A, B): Sequential composition—apply A, then B on results. Chain tactics to build pipelines.
+**Composition Principle:**
+Tactics are applied in order using Then composition. E.g., ["simplify", "qfbv", "smt"] means:
+1. Apply simplify to reduce the goal
+2. Apply qfbv to handle bitvectors
+3. Apply smt as a final fallback
 
 # MUTATION STRATEGY
 Think semantically about what the current program likely struggles with:
@@ -83,7 +91,7 @@ Examples of good mutations:
 
 Avoid:
 - Tactics that crash or timeout (test locally if unsure)
-- Redundant composition (Then(x, x) is wasteful)
+- Redundant composition (smt twice in a row is wasteful)
 - Over-aggressive preprocessing on tiny problems (unnecessary overhead)
 
 # EDITING RULES (STRICT)
@@ -106,7 +114,7 @@ Provide <NAME>, <DESCRIPTION>, and exactly one <DIFF> section:
 - Trust evaluation feedback: if a strategy scores well, build on it in subsequent mutations
 
 Keep function signature unchanged. Avoid crashes/timeouts.
-Per-instance timeout budget is {} ms.""".format(INSTANCE_TIMEOUT_MS, INSTANCE_TIMEOUT_MS),
+Per-instance timeout budget is {} ms.""".format(INSTANCE_TIMEOUT_MS, available_tactics_list()),
         language="python",
         init_program_path="examples/z3_strategy/initial.py",
         job_type="local",

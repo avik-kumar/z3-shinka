@@ -13,6 +13,32 @@ import subprocess
 import os
 from run_config import INSTANCE_TIMEOUT_MS
 
+# Available Z3 tactics for composition
+AVAILABLE_TACTICS = [
+    "skip",
+    "fail",
+    "simplify",
+    "solve-eqs",
+    "propagate-values",
+    "elim-uncnstr",
+    "ctx-solver-simplify",
+    "split-clause",
+    "aig",
+    "bit-blast",
+    "bv1-blast",
+    "qfbv",
+    "nlsat",
+    "qe",
+    "qfnra-nlsat",
+    "sat",
+    "smt",
+]
+
+
+def available_tactics_list():
+    """Return the list of available tactics as a formatted string for LLM guidance."""
+    return ", ".join(AVAILABLE_TACTICS)
+
 
 def _remaining_ms(start_time: float, budget_ms: int) -> int:
     """Return remaining wall-clock budget in milliseconds."""
@@ -69,11 +95,11 @@ def _build_strategy_tactic(ctx, timeout_ms):
 
 def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
     """
-    Solve a single SMT-LIB instance using the evolved strategy.
+    Solve a single SMT-LIB instance using the evolved tactic strategy.
     
     Args:
         instance_path (str): Path to the SMT-LIB2 file
-        timeout_ms (int): Timeout in milliseconds (default 1500)
+        timeout_ms (int): Timeout in milliseconds
     
     Returns:
         dict: Statistics with solve result and timing information
@@ -90,7 +116,7 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
     start_total = time.perf_counter()
 
     try:
-        # Read the SMT-LIB file
+        # Read and parse the SMT-LIB file
         with open(instance_path, 'r') as f:
             content = f.read()
 
@@ -100,10 +126,7 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
         
-        # Create a context for parsing
         ctx = z3.Context()
-        
-        # Parse the SMT-LIB file - returns AstVector of assertions
         assertions = z3.parse_smt2_string(content, ctx=ctx)
 
         if _remaining_ms(start_total, timeout_ms) <= 0:
@@ -112,6 +135,34 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
         
+        # Build the evolved tactic pipeline
+        remaining_ms = _remaining_ms(start_total, timeout_ms)
+        if remaining_ms <= 0:
+            stats['result'] = 'unknown'
+            stats['solved'] = False
+            stats['solve_time'] = time.perf_counter() - start_total
+            return stats
+        
+        tactic = _build_strategy_tactic(ctx, remaining_ms)
+        goal = z3.Goal(ctx=ctx)
+        for assertion in assertions:
+            goal.add(assertion)
+        
+        # Apply the tactic to transform the goal
+        remaining_ms = _remaining_ms(start_total, timeout_ms)
+        if remaining_ms <= 0:
+            stats['result'] = 'unknown'
+            stats['solved'] = False
+            stats['solve_time'] = time.perf_counter() - start_total
+            return stats
+        
+        try:
+            applied = tactic(goal)
+        except Exception:
+            # If tactic fails, fall back to direct solving on original assertions
+            applied = [goal]
+        
+        # Solve the resulting goals
         s = z3.Solver(ctx=ctx)
         remaining_ms = _remaining_ms(start_total, timeout_ms)
         if remaining_ms <= 0:
@@ -119,22 +170,15 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solved'] = False
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
-        s.set(timeout=remaining_ms)
-        for assertion in assertions:
-            s.add(assertion)
         
-        remaining_ms = _remaining_ms(start_total, timeout_ms)
-        if remaining_ms <= 0:
-            stats['result'] = 'unknown'
-            stats['solved'] = False
-            stats['solve_time'] = time.perf_counter() - start_total
-            return stats
         s.set(timeout=remaining_ms)
-
+        for subgoal in applied:
+            s.add(subgoal.as_expr())
+        
         result = s.check()
         stats['solve_time'] = time.perf_counter() - start_total
         
-        # Interpret the solver result
+        # Interpret the result
         if result == z3.sat:
             stats['result'] = 'sat'
             stats['solved'] = True
@@ -146,7 +190,6 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solved'] = False
             
     except Exception as e:
-        # Catch any errors (parsing, timeout, etc.)
         stats['error'] = str(e)
         stats['result'] = 'error'
         stats['solved'] = False
