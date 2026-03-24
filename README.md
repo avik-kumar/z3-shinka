@@ -41,8 +41,10 @@ python examples/z3_strategy/run_evo.py
 
 - [ ] Enforce generation-level synchronization for parent/archive selection.
   - Ensure parent selection for generation `g+1` starts only after all jobs in generation `g` finish.
+  - Enforce a strict parent-eligibility policy: a candidate is selectable only after full evaluation (e.g., 40/40 instances), or after an explicit, documented threshold policy.
+  - Prevent partially evaluated candidates (e.g., 5/40) from entering parent/archive sampling.
   - Verify island-level scheduling cannot sample incomplete generation state.
-  - Add clear logs proving generation barrier behavior.
+  - Add clear logs proving generation barrier behavior and final evaluated-instance counts per candidate.
 
 - [ ] Explore WebUI/visualization and define how to leverage it.
   - Validate current visualization flow against latest run artifacts.
@@ -58,3 +60,9 @@ python examples/z3_strategy/run_evo.py
   - Shortlist candidate models for diff-style code editing reliability.
   - Run small A/B smoke tests on patch validity + score movement.
   - Choose a default model set and temperatures for stable evolution runs.
+
+- [ ] Make evolution substantially more exploratory and strategy-aware (avoid tiny list edits only).
+  - Increase mutation diversity so candidates are structurally different, not just `+ simplify` style increments.
+  - Add family-aware strategy search (e.g., QF_NRA-focused pipelines with nonlinear/arithmetic tactics).
+  - Extend strategy representation beyond only `primary_tactics` list (e.g., staged pipelines, conditional variants, tactic parameters).
+  - Add novelty pressure and anti-duplicate checks so near-identical tactic lists are rejected.

@@ -42,10 +42,10 @@ def main():
     
     # Evolution config for Z3 strategy synthesis
     evo_config = EvolutionConfig(
-        task_sys_msg="""You are an expert in SMT/SAT solving and Z3 strategy synthesis.
+        task_sys_msg=f"""You are an expert in SMT/SAT solving and Z3 strategy synthesis.
 
 # OBJECTIVE
-Evolve the Z3 solver strategy in get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints ({} ms per instance).
+Evolve the Z3 solver strategy in get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints ({INSTANCE_TIMEOUT_MS} ms per instance).
 
 # BASELINE STRATEGY
 The starting strategy is minimal: primary_tactics = ["smt"]
@@ -53,7 +53,7 @@ Your goal: enhance this baseline by composing Z3 tactics sequentially to preproc
 
 # TACTIC BUILDING BLOCKS
 You can chain any combination of these tactics in the primary_tactics list:
-{}
+{available_tactics_list()}
 
 Chain them in order: [tac1, tac2, tac3] means apply tac1, then tac2, then tac3 sequentially.
 
@@ -114,7 +114,7 @@ Provide <NAME>, <DESCRIPTION>, and exactly one <DIFF> section:
 - Trust evaluation feedback: if a strategy scores well, build on it in subsequent mutations
 
 Keep function signature unchanged. Avoid crashes/timeouts.
-Per-instance timeout budget is {} ms.""".format(INSTANCE_TIMEOUT_MS, available_tactics_list()),
+Per-instance timeout budget is {INSTANCE_TIMEOUT_MS} ms.""",
         language="python",
         init_program_path="examples/z3_strategy/initial.py",
         job_type="local",
