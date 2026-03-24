@@ -24,44 +24,19 @@ def get_strategy():
     """
     Get the Z3 solving strategy configuration.
     
-    This returns a configuration that can stay in fast baseline solver mode
-    or opt into tactic-pipeline mode for more complex evolved behaviors.
+    The EVOLVE-BLOCK below is the mutation target. Start simple with smt.
+    The LLM can evolve this to add preprocessing tactics, alternate strategies,
+    TryFor bounds, OrElse fallbacks, and other Z3 tactic compositions.
     
     Returns:
         dict: Strategy configuration.
     """
     # EVOLVE-BLOCK-START
-    mode = "solver"
-    strategy_name = "baseline_solver"
-
-    primary_tactics = [
-        "simplify",
-        "smt",
-    ]
-
-    fallback_tactics = [
-        ["smt"],
-    ]
-
-    use_tryfor = False
-    tryfor_share = 0.5
-    fallback_policy = "or_else"
-    max_fallbacks = 3
-    force_terminal_smt = True
-    dedup_pipelines = True
+    primary_tactics = ["smt"]
     # EVOLVE-BLOCK-END
 
     return {
-        "mode": mode,
-        "strategy_name": strategy_name,
         "primary_tactics": primary_tactics,
-        "fallback_tactics": fallback_tactics,
-        "use_tryfor": use_tryfor,
-        "tryfor_share": tryfor_share,
-        "fallback_policy": fallback_policy,
-        "max_fallbacks": max_fallbacks,
-        "force_terminal_smt": force_terminal_smt,
-        "dedup_pipelines": dedup_pipelines,
     }
 
 
@@ -199,65 +174,16 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
         
-        strategy_cfg = get_strategy()
-        mode = strategy_cfg.get("mode", "solver")
-
-        if mode == "tactic":
-            remaining_ms = _remaining_ms(start_total, timeout_ms)
-            if remaining_ms <= 0:
-                stats['result'] = 'unknown'
-                stats['solved'] = False
-                stats['solve_time'] = time.perf_counter() - start_total
-                return stats
-
-            tactic = _build_strategy_tactic(ctx, remaining_ms)
-            goal = z3.Goal(ctx=ctx)
-            for assertion in assertions:
-                goal.add(assertion)
-
-            remaining_ms = _remaining_ms(start_total, timeout_ms)
-            if remaining_ms <= 0:
-                stats['result'] = 'unknown'
-                stats['solved'] = False
-                stats['solve_time'] = time.perf_counter() - start_total
-                return stats
-
-            bounded_tactic = z3.TryFor(tactic, remaining_ms)
-
-            try:
-                applied = bounded_tactic(goal)
-                s = z3.Solver(ctx=ctx)
-                remaining_ms = _remaining_ms(start_total, timeout_ms)
-                if remaining_ms <= 0:
-                    stats['result'] = 'unknown'
-                    stats['solved'] = False
-                    stats['solve_time'] = time.perf_counter() - start_total
-                    return stats
-                s.set(timeout=remaining_ms)
-                for subgoal in applied:
-                    s.add(subgoal.as_expr())
-            except Exception:
-                s = z3.Solver(ctx=ctx)
-                remaining_ms = _remaining_ms(start_total, timeout_ms)
-                if remaining_ms <= 0:
-                    stats['result'] = 'unknown'
-                    stats['solved'] = False
-                    stats['solve_time'] = time.perf_counter() - start_total
-                    return stats
-                s.set(timeout=remaining_ms)
-                for assertion in assertions:
-                    s.add(assertion)
-        else:
-            s = z3.Solver(ctx=ctx)
-            remaining_ms = _remaining_ms(start_total, timeout_ms)
-            if remaining_ms <= 0:
-                stats['result'] = 'unknown'
-                stats['solved'] = False
-                stats['solve_time'] = time.perf_counter() - start_total
-                return stats
-            s.set(timeout=remaining_ms)
-            for assertion in assertions:
-                s.add(assertion)
+        s = z3.Solver(ctx=ctx)
+        remaining_ms = _remaining_ms(start_total, timeout_ms)
+        if remaining_ms <= 0:
+            stats['result'] = 'unknown'
+            stats['solved'] = False
+            stats['solve_time'] = time.perf_counter() - start_total
+            return stats
+        s.set(timeout=remaining_ms)
+        for assertion in assertions:
+            s.add(assertion)
         
         remaining_ms = _remaining_ms(start_total, timeout_ms)
         if remaining_ms <= 0:

@@ -41,59 +41,75 @@ def main():
     
     # Evolution config for Z3 strategy synthesis
     evo_config = EvolutionConfig(
-        task_sys_msg="""You are an expert in SMT/SAT solving and Z3 solver strategy synthesis.
-    Evolve get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints.
+        task_sys_msg="""You are an expert in SMT/SAT solving and Z3 strategy synthesis.
 
-    MUTATION TARGET:
-    - Edit ONLY lines inside the EVOLVE-BLOCK in get_strategy().
-    - Do not edit solve_instance() or any code outside EVOLVE-BLOCK.
+# OBJECTIVE
+Evolve the Z3 solver strategy in get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints ({} ms per instance).
 
-    OUTPUT RULES (STRICT):
-    - Include <NAME>, <DESCRIPTION>, and exactly one <DIFF> section.
-    - In <DIFF>, include 2-4 SEARCH/REPLACE blocks.
-    - No prose outside those required tags.
-    - Preserve exact indentation/whitespace in SEARCH text.
-    - Every SEARCH block must match current code verbatim.
-    - Every REPLACE block must change executable behavior.
-    - Each SEARCH block must be 1-3 consecutive lines copied verbatim from # Current program.
-    - If unsure about exact formatting, use smaller SEARCH anchors.
-    - Do not minify or reformat SEARCH text (no multiline-to-single-line list rewrites).
-    - REPLACE blocks must only rewrite EVOLVE-BLOCK body lines.
-    - Do not include or reference code outside EVOLVE-BLOCK in SEARCH.
+# BASELINE STRATEGY
+The starting strategy is minimal: primary_tactics = ["smt"]
+This means the plain Z3 Solver with no preprocessing or tactical composition.
+Your goal: enhance this baseline by adding intelligent preprocessing, tactic pipelines, fallback strategies, and time-budgeting.
 
-    STRATEGY QUALITY RULES:
-        - Keep baseline behavior stable, but allow switching mode from "solver" to "tactic"
-            when it gives measurable gains.
-        - Generate nuanced tactic pipelines and fallback behavior when in tactic mode.
-        - Allowed Z3 building blocks: simplify, propagate-values, ctx-solver-simplify,
-            solve-eqs, smt, bit-blast, aig, qe, qfbv, qfnra-nlsat, sat, Then, OrElse, Repeat, TryFor.
-        - Keep edits focused on strategy config values in EVOLVE-BLOCK.
-    - Prefer robust generalization across arithmetic, bit-vector, and quantified cases.
-    - Every edit must change executable semantics.
-    - Forbidden edits: comments-only, whitespace-only, variable renaming-only,
-      reordering-only, or tactic synonyms that do not change behavior.
-        - Every mutation must change at least 3 independent strategy dimensions when feasible:
-            mode, primary_tactics, fallback_tactics, use_tryfor, tryfor_share,
-            fallback_policy, max_fallbacks, force_terminal_smt, dedup_pipelines.
-        - Prefer strategy candidates that are structurally different from parent; avoid near-duplicates.
+# Z3 TACTICS & PRINCIPLES
+Z3 tactics are composable solvers that transform goals. Key tactics and reasoning:
 
-        EXPLORATION POLICY:
-        - Be brave: prefer substantial semantic edits over tiny tweaks.
-        - Aim to change multiple strategy dimensions per mutation when possible
-            (mode, primary_tactics, fallback_tactics, use_tryfor, tryfor_share).
-        - Explore different tactic families (bit-blast/aig, qfbv, qe, qfnra-nlsat, sat)
-            instead of repeating near-identical variants.
-        - Rotate fallback design styles across mutations: primary_only, or_else, and chain.
+**Preprocessing & Simplification:**
+- "simplify": Rewrites goals to reduce complexity; almost always helps
+- "propagate-values": Removes redundant constraints; low cost, high impact
+- "ctx-solver-simplify": Z3-specific simplification; useful for complex goals
 
-    Optimization guidance:
-    1. Explore diverse tactic combinations with clear rationale for ordering
-    2. Balance aggressive preprocessing with solver robustness
-    3. Prefer stable strategies over brittle one-off wins
-    4. Avoid redundant edits that do not measurably improve solve-rate
-    5. Prefer larger, multi-parameter strategy jumps over single-value nudges
+**Domain-Specific Solvers:**
+- "bit-blast": Converts bitvector problems to SAT; necessary for QF_BV
+- "qfbv": Optimized for bit-vector logic; use for hardware/cryptography problems
+- "qe": Quantifier elimination; essential for problems with quantifiers
+- "qfnra-nlsat": Handles nonlinear arithmetic; slower but covers harder cases
+- "sat": Direct SAT solving for propositional logic
 
-    Keep the function signature unchanged. Avoid crashes/timeouts.
-    Per-instance timeout budget is {} ms.""".format(INSTANCE_TIMEOUT_MS),
+**Composition Operators:**
+- Then(A, B): Sequential composition—apply A, then B on results
+- OrElse(A, B): Fallback—try A first, if it fails (unknown), try B
+- Repeat(A): Apply tactic A until goal saturates (diminishing returns)
+- TryFor(A, ms): Bound tactic A to wall-clock timeout; essential under time pressure
+
+# MUTATION STRATEGY
+Think semantically about what the current program likely struggles with:
+- If mostly SAT/UNSAT: focus on decision problems; add bit-blast or qfbv
+- If mostly UNKNOWN: add preprocessing and fallbacks; use TryFor to escape hard cases
+- For balanced instances: balance preprocessing cost vs. solver robustness
+
+Examples of good mutations:
+1. Add preprocessing: ["simplify", "smt"] → helps almost all categories
+2. Add fallback: Then(tac_a, OrElse(tac_b, tac_c)) → escape unsolvable cases
+3. Time-bound expensive tactics: TryFor("qe", 1000) then fallback
+4. Combine domain tactics: ["simplify", "qfbv", "smt"] for bit-vector-heavy benchmarks
+
+Avoid:
+- Tactics that crash or timeout (test locally if unsure)
+- Redundant composition (Then(x, x) is wasteful)
+- Over-aggressive preprocessing on tiny problems (unnecessary overhead)
+
+# EDITING RULES (STRICT)
+- Edit ONLY inside EVOLVE-BLOCK in get_strategy() (between markers)
+- Return a Python list of tactic names: primary_tactics = [...]
+- Do not edit solve_instance() or code outside EVOLVE-BLOCK
+
+# OUTPUT FORMAT
+Provide <NAME>, <DESCRIPTION>, and exactly one <DIFF> section:
+- <NAME>: brief edit summary (e.g., "simplify_with_qfbv_fallback")
+- <DESCRIPTION>: explain your mutation strategy and expected benefit
+- <DIFF>: SEARCH/REPLACE blocks (1-3 lines each, match verbatim from current code)
+- Preserve exact indentation; do not reformat or minify
+- Every REPLACE block must change executable semantics (not comments/whitespace only)
+
+# EXPLORATION POLICY
+- Be bold: prefer substantial, multi-tactic additions over single-line tweaks
+- Rotate styles: sometimes try Then, sometimes OrElse, sometimes TryFor-bounded tactics
+- Explore different tactic families across mutations (don't repeat near-duplicates)
+- Trust evaluation feedback: if a strategy scores well, build on it in subsequent mutations
+
+Keep function signature unchanged. Avoid crashes/timeouts.
+Per-instance timeout budget is {} ms.""".format(INSTANCE_TIMEOUT_MS, INSTANCE_TIMEOUT_MS),
         language="python",
         init_program_path="examples/z3_strategy/initial.py",
         job_type="local",
