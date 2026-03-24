@@ -49,7 +49,7 @@ Evolve the Z3 solver strategy in get_strategy() to maximize solve-rate on SMT-LI
 # BASELINE STRATEGY
 The starting strategy is minimal: primary_tactics = ["smt"]
 This means the plain Z3 Solver with no preprocessing or tactical composition.
-Your goal: enhance this baseline by adding intelligent preprocessing, tactic pipelines, fallback strategies, and time-budgeting.
+Your goal: enhance this baseline by adding intelligent preprocessing and chaining tactics sequentially with Then.
 
 # Z3 TACTICS & PRINCIPLES
 Z3 tactics are composable solvers that transform goals. Key tactics and reasoning:
@@ -66,23 +66,20 @@ Z3 tactics are composable solvers that transform goals. Key tactics and reasonin
 - "qfnra-nlsat": Handles nonlinear arithmetic; slower but covers harder cases
 - "sat": Direct SAT solving for propositional logic
 
-**Composition Operators:**
-- Then(A, B): Sequential composition—apply A, then B on results
-- OrElse(A, B): Fallback—try A first, if it fails (unknown), try B
-- Repeat(A): Apply tactic A until goal saturates (diminishing returns)
-- TryFor(A, ms): Bound tactic A to wall-clock timeout; essential under time pressure
+**Composition Operator:**
+- Then(A, B): Sequential composition—apply A, then B on results. Chain tactics to build pipelines.
 
 # MUTATION STRATEGY
 Think semantically about what the current program likely struggles with:
 - If mostly SAT/UNSAT: focus on decision problems; add bit-blast or qfbv
-- If mostly UNKNOWN: add preprocessing and fallbacks; use TryFor to escape hard cases
+- If mostly UNKNOWN: add preprocessing and additional solvers to cover hard cases
 - For balanced instances: balance preprocessing cost vs. solver robustness
 
 Examples of good mutations:
 1. Add preprocessing: ["simplify", "smt"] → helps almost all categories
-2. Add fallback: Then(tac_a, OrElse(tac_b, tac_c)) → escape unsolvable cases
-3. Time-bound expensive tactics: TryFor("qe", 1000) then fallback
-4. Combine domain tactics: ["simplify", "qfbv", "smt"] for bit-vector-heavy benchmarks
+2. Combine domain tactics: ["simplify", "qfbv", "smt"] for bit-vector-heavy benchmarks
+3. Stack preprocessing: ["simplify", "propagate-values", "smt"] for aggressive simplification
+4. Domain-targeted: ["qe", "smt"] for quantified formulas
 
 Avoid:
 - Tactics that crash or timeout (test locally if unsure)
@@ -96,7 +93,7 @@ Avoid:
 
 # OUTPUT FORMAT
 Provide <NAME>, <DESCRIPTION>, and exactly one <DIFF> section:
-- <NAME>: brief edit summary (e.g., "simplify_with_qfbv_fallback")
+- <NAME>: brief edit summary (e.g., "add_qfbv_preprocessing")
 - <DESCRIPTION>: explain your mutation strategy and expected benefit
 - <DIFF>: SEARCH/REPLACE blocks (1-3 lines each, match verbatim from current code)
 - Preserve exact indentation; do not reformat or minify
@@ -104,8 +101,8 @@ Provide <NAME>, <DESCRIPTION>, and exactly one <DIFF> section:
 
 # EXPLORATION POLICY
 - Be bold: prefer substantial, multi-tactic additions over single-line tweaks
-- Rotate styles: sometimes try Then, sometimes OrElse, sometimes TryFor-bounded tactics
 - Explore different tactic families across mutations (don't repeat near-duplicates)
+- Build pipelines by chaining tactics sequentially with natural ordering (e.g., simplify first, then domain-specific)
 - Trust evaluation feedback: if a strategy scores well, build on it in subsequent mutations
 
 Keep function signature unchanged. Avoid crashes/timeouts.
