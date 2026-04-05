@@ -13,6 +13,8 @@ import subprocess
 import os
 from run_config import INSTANCE_TIMEOUT_MS
 
+COMPOSITION_MODE_ENV = "Z3_COMPOSITION_MODE"
+
 # Available Z3 tactics for composition
 AVAILABLE_TACTICS = [
     "skip",
@@ -32,6 +34,14 @@ AVAILABLE_TACTICS = [
     "qfnra-nlsat",
     "sat",
     "smt",
+    "reduce-args",
+    "elim-term-ite",
+    "max-bv-sharing",
+    "qe-lite",
+    "purify-arith",
+    "normalize-bounds",
+    "lia2pb",
+    "pb2bv",
 ]
 
 
@@ -46,27 +56,77 @@ def _remaining_ms(start_time: float, budget_ms: int) -> int:
     return max(0, budget_ms - elapsed_ms)
 
 
+def _get_composition_mode() -> str:
+    """Return requested composition mode from environment."""
+    mode = os.environ.get(COMPOSITION_MODE_ENV, "simple").strip().lower()
+    return "complex" if mode == "complex" else "simple"
+
+
 def get_strategy():
     """
     Get the Z3 solving strategy configuration.
     
-    The EVOLVE-BLOCK below is the mutation target. Start simple with smt.
-    The LLM can evolve this to add preprocessing tactics and compose them sequentially with Then.
+    The EVOLVE-BLOCK below is the mutation target.
+    In simple mode, we constrain behavior to Then-style primary pipeline edits.
+    In complex mode, we allow richer fallback and timeout structures.
     
     Returns:
         dict: Strategy configuration.
     """
     # EVOLVE-BLOCK-START
-    primary_tactics = ["smt"]
+    mode = "solver"
+    strategy_name = "baseline_solver"
+
+    primary_tactics = [
+        "simplify",
+        "smt",
+    ]
+    fallback_tactics = [
+        ["smt"],
+    ]
+    use_tryfor = False
+    tryfor_share = 0.5
+    fallback_policy = "or_else"
+    max_fallbacks = 2
+    force_terminal_smt = True
+    dedup_pipelines = True
     # EVOLVE-BLOCK-END
 
+    requested_mode = _get_composition_mode()
+
+    # Keep CLI compatibility while restoring old strategy semantics.
+    if requested_mode == "simple":
+        mode = "tactic"
+        fallback_tactics = []
+        use_tryfor = False
+        fallback_policy = "chain"
+        max_fallbacks = 0
+    else:
+        mode = "tactic"
+
     return {
+        "mode": mode,
+        "strategy_name": strategy_name,
         "primary_tactics": primary_tactics,
+        "fallback_tactics": fallback_tactics,
+        "use_tryfor": use_tryfor,
+        "tryfor_share": tryfor_share,
+        "fallback_policy": fallback_policy,
+        "max_fallbacks": max_fallbacks,
+        "force_terminal_smt": force_terminal_smt,
+        "dedup_pipelines": dedup_pipelines,
     }
 
 
-def _build_pipeline_tactic(ctx, tactic_names):
-    """Build a sequential tactic pipeline using Then composition."""
+def _build_pipeline_tactic(
+    ctx,
+    tactic_names,
+    timeout_ms,
+    use_tryfor,
+    tryfor_share,
+    force_terminal_smt=True,
+):
+    """Build a sequential tactic pipeline with optional per-tactic TryFor wrapping."""
     if not tactic_names:
         return z3.Tactic("smt", ctx=ctx)
 
@@ -75,10 +135,18 @@ def _build_pipeline_tactic(ctx, tactic_names):
         return z3.Tactic("smt", ctx=ctx)
 
     # Ensure smt is the final tactic for cleanliness
-    if names[-1] != "smt":
+    if force_terminal_smt and names[-1] != "smt":
         names = names + ["smt"]
 
-    tactics = [z3.Tactic(name, ctx=ctx) for name in names]
+    per_tactic_ms = max(1, int((timeout_ms * max(0.0, min(1.0, tryfor_share))) / len(names)))
+
+    tactics = []
+    for name in names:
+        tactic = z3.Tactic(name, ctx=ctx)
+        if use_tryfor and per_tactic_ms > 0 and name != "smt":
+            tactic = z3.TryFor(tactic, per_tactic_ms)
+        tactics.append(tactic)
+
     combined = tactics[0]
     for tactic in tactics[1:]:
         combined = z3.Then(combined, tactic)
@@ -86,21 +154,68 @@ def _build_pipeline_tactic(ctx, tactic_names):
 
 
 def _build_strategy_tactic(ctx, timeout_ms):
-    """Create a tactic pipeline from the strategy config using Then composition only."""
+    """Create a robust tactic from mutable strategy config with fallback behavior."""
     cfg = get_strategy()
     primary = cfg.get("primary_tactics", ["smt"])
-    tactic = _build_pipeline_tactic(ctx, primary)
-    return tactic
+    fallback = list(cfg.get("fallback_tactics", [["smt"]]))
+    use_tryfor = bool(cfg.get("use_tryfor", False))
+    tryfor_share = float(cfg.get("tryfor_share", 0.6))
+    fallback_policy = str(cfg.get("fallback_policy", "or_else"))
+    max_fallbacks = max(0, int(cfg.get("max_fallbacks", 3)))
+    force_terminal_smt = bool(cfg.get("force_terminal_smt", True))
+    dedup_pipelines = bool(cfg.get("dedup_pipelines", True))
+
+    all_pipelines = [primary] + fallback[:max_fallbacks]
+
+    if dedup_pipelines:
+        seen = set()
+        deduped = []
+        for pipeline in all_pipelines:
+            key = tuple(pipeline) if isinstance(pipeline, list) else tuple()
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(pipeline)
+        all_pipelines = deduped
+
+    if fallback_policy == "primary_only":
+        all_pipelines = [primary]
+
+    built = []
+    for pipeline in all_pipelines:
+        try:
+            current = _build_pipeline_tactic(
+                ctx,
+                pipeline,
+                timeout_ms,
+                use_tryfor,
+                tryfor_share,
+                force_terminal_smt,
+            )
+            built.append(current)
+        except Exception:
+            continue
+
+    if not built:
+        return z3.Tactic("smt", ctx=ctx)
+
+    combined = built[0]
+    for tactic in built[1:]:
+        if fallback_policy == "chain":
+            combined = z3.Then(combined, tactic)
+        else:
+            combined = z3.OrElse(combined, tactic)
+    return combined
 
 
 def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
     """
-    Solve a single SMT-LIB instance using the evolved tactic strategy.
-    
+    Solve a single SMT-LIB instance using the evolved strategy.
+
     Args:
         instance_path (str): Path to the SMT-LIB2 file
         timeout_ms (int): Timeout in milliseconds
-    
+
     Returns:
         dict: Statistics with solve result and timing information
     """
@@ -112,11 +227,10 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
         'solved': False,
         'error': None,
     }
-    
+
     start_total = time.perf_counter()
 
     try:
-        # Read and parse the SMT-LIB file
         with open(instance_path, 'r') as f:
             content = f.read()
 
@@ -125,7 +239,7 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solved'] = False
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
-        
+
         ctx = z3.Context()
         assertions = z3.parse_smt2_string(content, ctx=ctx)
 
@@ -134,61 +248,88 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
             stats['solved'] = False
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
-        
-        # Build the evolved tactic pipeline
+
+        strategy_cfg = get_strategy()
+        mode = strategy_cfg.get("mode", "solver")
+
+        if mode == "tactic":
+            remaining_ms = _remaining_ms(start_total, timeout_ms)
+            if remaining_ms <= 0:
+                stats['result'] = 'unknown'
+                stats['solved'] = False
+                stats['solve_time'] = time.perf_counter() - start_total
+                return stats
+
+            tactic = _build_strategy_tactic(ctx, remaining_ms)
+            goal = z3.Goal(ctx=ctx)
+            for assertion in assertions:
+                goal.add(assertion)
+
+            remaining_ms = _remaining_ms(start_total, timeout_ms)
+            if remaining_ms <= 0:
+                stats['result'] = 'unknown'
+                stats['solved'] = False
+                stats['solve_time'] = time.perf_counter() - start_total
+                return stats
+
+            bounded_tactic = z3.TryFor(tactic, remaining_ms)
+
+            try:
+                applied = bounded_tactic(goal)
+                s = z3.Solver(ctx=ctx)
+                remaining_ms = _remaining_ms(start_total, timeout_ms)
+                if remaining_ms <= 0:
+                    stats['result'] = 'unknown'
+                    stats['solved'] = False
+                    stats['solve_time'] = time.perf_counter() - start_total
+                    return stats
+                s.set(timeout=remaining_ms)
+                for subgoal in applied:
+                    s.add(subgoal.as_expr())
+            except Exception:
+                s = z3.Solver(ctx=ctx)
+                remaining_ms = _remaining_ms(start_total, timeout_ms)
+                if remaining_ms <= 0:
+                    stats['result'] = 'unknown'
+                    stats['solved'] = False
+                    stats['solve_time'] = time.perf_counter() - start_total
+                    return stats
+                s.set(timeout=remaining_ms)
+                for assertion in assertions:
+                    s.add(assertion)
+        else:
+            s = z3.Solver(ctx=ctx)
+            remaining_ms = _remaining_ms(start_total, timeout_ms)
+            if remaining_ms <= 0:
+                stats['result'] = 'unknown'
+                stats['solved'] = False
+                stats['solve_time'] = time.perf_counter() - start_total
+                return stats
+            s.set(timeout=remaining_ms)
+            for assertion in assertions:
+                s.add(assertion)
+
         remaining_ms = _remaining_ms(start_total, timeout_ms)
         if remaining_ms <= 0:
             stats['result'] = 'unknown'
             stats['solved'] = False
             stats['solve_time'] = time.perf_counter() - start_total
             return stats
-        
-        tactic = _build_strategy_tactic(ctx, remaining_ms)
-        goal = z3.Goal(ctx=ctx)
-        for assertion in assertions:
-            goal.add(assertion)
-        
-        # Apply the tactic to transform the goal
-        remaining_ms = _remaining_ms(start_total, timeout_ms)
-        if remaining_ms <= 0:
-            stats['result'] = 'unknown'
-            stats['solved'] = False
-            stats['solve_time'] = time.perf_counter() - start_total
-            return stats
-        
-        try:
-            applied = tactic(goal)
-        except Exception:
-            # If tactic fails, fall back to direct solving on original assertions
-            applied = [goal]
-        
-        # Solve the resulting goals
-        s = z3.Solver(ctx=ctx)
-        remaining_ms = _remaining_ms(start_total, timeout_ms)
-        if remaining_ms <= 0:
-            stats['result'] = 'unknown'
-            stats['solved'] = False
-            stats['solve_time'] = time.perf_counter() - start_total
-            return stats
-        
         s.set(timeout=remaining_ms)
-        for subgoal in applied:
-            s.add(subgoal.as_expr())
-        
+
         result = s.check()
         stats['solve_time'] = time.perf_counter() - start_total
-        
-        # Interpret the result
+
         if result == z3.sat:
             stats['result'] = 'sat'
             stats['solved'] = True
         elif result == z3.unsat:
             stats['result'] = 'unsat'
             stats['solved'] = True
-        else:  # z3.unknown
+        else:
             stats['result'] = 'unknown'
             stats['solved'] = False
-            
+
     except Exception as e:
         stats['error'] = str(e)
         stats['result'] = 'error'
@@ -196,7 +337,7 @@ def _solve_instance_internal(instance_path, timeout_ms=INSTANCE_TIMEOUT_MS):
 
     if stats['solve_time'] == 0.0:
         stats['solve_time'] = time.perf_counter() - start_total
-    
+
     return stats
 
 

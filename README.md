@@ -32,6 +32,21 @@ uv pip install -e .
 python examples/z3_strategy/run_evo.py
 ```
 
+### 2b) Composition mode parameter
+
+`run_evo.py` supports composition-mode flags:
+
+```bash
+# Default behavior (Then-only style)
+python examples/z3_strategy/run_evo.py --simple-composition
+
+# Advanced behavior (Then + OrElse + TryFor structures)
+python examples/z3_strategy/run_evo.py --complex-composition
+```
+
+- `--simple-composition`: keeps evolution focused on sequential tactic pipelines.
+- `--complex-composition`: allows richer fallback and timeout-aware strategy structures.
+
 ### 3) Inspect outputs
 
 - New run artifacts are written to a `results_*` directory
@@ -51,10 +66,10 @@ python examples/z3_strategy/run_evo.py
   - Identify views to track patch quality, island progression, and novelty/diversity.
   - Document practical monitoring workflow for debugging stalled or low-quality runs.
 
-- [ ] Improve LLM mutation reliability pipeline.
-  - Reduce out-of-editable-region patch attempts.
-  - Reduce `No changes applied` responses by strengthening patch anchors/format rules.
-  - Add handling/retry path for `LLM response content was None` with useful diagnostics.
+- [x] Improve LLM mutation reliability pipeline.
+  - Reduced repeated `No changes applied` failures by restoring stricter patch protocol defaults.
+  - Added clearer mutation constraints in the task prompt to enforce executable EVOLVE-BLOCK changes.
+  - Retained retry handling around transient `LLM response content was None` responses.
 
 - [ ] Evaluate stronger LLM models than `openrouter/free` for mutation quality.
   - Shortlist candidate models for diff-style code editing reliability.
@@ -66,3 +81,8 @@ python examples/z3_strategy/run_evo.py
   - Add family-aware strategy search (e.g., QF_NRA-focused pipelines with nonlinear/arithmetic tactics).
   - Extend strategy representation beyond only `primary_tactics` list (e.g., staged pipelines, conditional variants, tactic parameters).
   - Add novelty pressure and anti-duplicate checks so near-identical tactic lists are rejected.
+
+- [ ] Scale validation: run larger generation and instance budgets.
+  - Test longer runs (e.g., 40/60/100 generations) and compare stability vs. 20-generation baseline.
+  - Test larger evaluation sets (e.g., 80/120 instances) and monitor solve-rate robustness.
+  - Track runtime, failure patterns, and best-score progression under larger budgets.

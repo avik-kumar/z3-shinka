@@ -1,8 +1,11 @@
 """Quick local runner for Z3 strategy synthesis evolution.
 
 Usage:
-    python examples/z3_strategy/run_evo.py
+    python examples/z3_strategy/run_evo.py [--simple-composition | --complex-composition]
 """
+
+import argparse
+import os
 
 from shinka.core import EvolutionRunner, EvolutionConfig
 from shinka.database import DatabaseConfig
@@ -21,111 +24,148 @@ from run_config import (
 from initial import available_tactics_list
 
 
-def main():
-    """Run a quick local evolution test on Z3 strategy synthesis."""
+COMPOSITION_MODE_ENV = "Z3_COMPOSITION_MODE"
+DEFAULT_PATCH_TYPES = ["diff"]
+DEFAULT_PATCH_TYPE_PROBS = [1.0]
 
-    # Keep evaluator and runner instance limits in sync.
-    apply_runtime_environment()
-    
-    # Minimal job config for local execution
-    # Point to evaluate.py in the same directory
-    job_config = LocalJobConfig(
+
+def build_task_sys_msg(composition_mode: str) -> str:
+    """Build system prompt for tactic evolution with selected composition mode."""
+    if composition_mode == "complex":
+        mode_rules = """
+    COMPOSITION MODE (COMPLEX):
+    - You may evolve these structured fields in EVOLVE-BLOCK:
+      mode, primary_tactics, fallback_tactics, use_tryfor, tryfor_share,
+      fallback_policy, max_fallbacks, force_terminal_smt, dedup_pipelines.
+    - Allowed composition constructs include Then, OrElse, and TryFor.
+    - Prefer richer pipelines when they improve solve-rate under timeout.
+"""
+    else:
+        mode_rules = """
+    COMPOSITION MODE (SIMPLE):
+    - Keep mode="tactic" and evolve mainly primary_tactics.
+    - Keep fallback_tactics empty and avoid OrElse/TryFor structures.
+    - Use Then-style sequential composition only.
+"""
+
+    return f"""You are an expert in SMT/SAT solving and Z3 solver strategy synthesis.
+    Evolve get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints.
+
+    MUTATION TARGET:
+    - Edit ONLY lines inside the EVOLVE-BLOCK in get_strategy().
+    - Do not edit solve_instance() or any code outside EVOLVE-BLOCK.
+    - Available tactics include: {available_tactics_list()}
+
+{mode_rules}
+
+    OUTPUT RULES (STRICT):
+    - Include <NAME>, <DESCRIPTION>, and exactly one <DIFF> section.
+    - In <DIFF>, include 2-4 SEARCH/REPLACE blocks.
+    - No prose outside those required tags.
+    - Preserve exact indentation/whitespace in SEARCH text.
+    - Every SEARCH block must match current code verbatim.
+    - Every REPLACE block must change executable behavior.
+    - Each SEARCH block must be 1-3 consecutive lines copied verbatim from # Current program.
+    - If unsure about exact formatting, use smaller SEARCH anchors.
+    - Do not minify or reformat SEARCH text (no multiline-to-single-line list rewrites).
+    - REPLACE blocks must only rewrite EVOLVE-BLOCK body lines.
+    - Do not include or reference code outside EVOLVE-BLOCK in SEARCH.
+
+    STRATEGY QUALITY RULES:
+    - Prefer robust generalization across arithmetic, bit-vector, and quantified cases.
+    - Every edit must change executable semantics.
+    - Forbidden edits: comments-only, whitespace-only, variable renaming-only,
+      reordering-only, or tactic synonyms that do not change behavior.
+    - Prefer strategy candidates that are structurally different from parent; avoid near-duplicates.
+
+    EXPLORATION POLICY:
+    - Be brave: prefer substantial semantic edits over tiny tweaks.
+    - Explore different tactic families (bit-blast/aig, qfbv, qe, qfnra-nlsat, sat)
+      instead of repeating near-identical variants.
+    - For arithmetic-heavy families (including QF_NRA-like behavior), explore
+      qe/nlsat/qfnra-nlsat combinations with careful timeout control.
+
+    Keep the function signature unchanged. Avoid crashes/timeouts.
+    Per-instance timeout budget is {INSTANCE_TIMEOUT_MS} ms."""
+
+
+def build_job_config() -> LocalJobConfig:
+    """Create job config for local evaluation."""
+    return LocalJobConfig(
         eval_program_path="examples/z3_strategy/evaluate.py",
         time=EVAL_WALL_TIMEOUT,
     )
-    
-    # Small database for quick testing
-    db_config = DatabaseConfig(
+
+
+def build_db_config() -> DatabaseConfig:
+    """Create compact database config for local runs."""
+    return DatabaseConfig(
         num_islands=2,
         archive_size=10,
     )
-    
-    # Evolution config for Z3 strategy synthesis
-    evo_config = EvolutionConfig(
-        task_sys_msg=f"""You are an expert in SMT/SAT solving and Z3 strategy synthesis.
 
-# OBJECTIVE
-Evolve the Z3 solver strategy in get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints ({INSTANCE_TIMEOUT_MS} ms per instance).
 
-# BASELINE STRATEGY
-The starting strategy is minimal: primary_tactics = ["smt"]
-Your goal: enhance this baseline by composing Z3 tactics sequentially to preprocess, simplify, and solve problems more effectively.
-
-# TACTIC BUILDING BLOCKS
-You can chain any combination of these tactics in the primary_tactics list:
-{available_tactics_list()}
-
-Chain them in order: [tac1, tac2, tac3] means apply tac1, then tac2, then tac3 sequentially.
-
-# TACTIC SEMANTICS & COMPOSITION
-**Preprocessing & Simplification:**
-- "simplify": Rewrites goals to reduce complexity; almost always helps
-- "propagate-values": Removes redundant constraints; low cost, high impact
-- "ctx-solver-simplify": Z3-specific simplification; useful for complex goals
-
-**Domain-Specific Solvers:**
-- "bit-blast": Converts bitvector problems to SAT; necessary for QF_BV
-- "qfbv": Optimized for bit-vector logic; use for hardware/cryptography problems
-- "qe": Quantifier elimination; essential for problems with quantifiers
-- "qfnra-nlsat": Handles nonlinear arithmetic; slower but covers harder cases
-- "sat": Direct SAT solving for propositional logic
-- "smt": Full SMT solver; fallback for general logic
-
-**Composition Principle:**
-Tactics are applied in order using Then composition. E.g., ["simplify", "qfbv", "smt"] means:
-1. Apply simplify to reduce the goal
-2. Apply qfbv to handle bitvectors
-3. Apply smt as a final fallback
-
-# MUTATION STRATEGY
-Think semantically about what the current program likely struggles with:
-- If mostly SAT/UNSAT: focus on decision problems; add bit-blast or qfbv
-- If mostly UNKNOWN: add preprocessing and additional solvers to cover hard cases
-- For balanced instances: balance preprocessing cost vs. solver robustness
-
-Examples of good mutations:
-1. Add preprocessing: ["simplify", "smt"] → helps almost all categories
-2. Combine domain tactics: ["simplify", "qfbv", "smt"] for bit-vector-heavy benchmarks
-3. Stack preprocessing: ["simplify", "propagate-values", "smt"] for aggressive simplification
-4. Domain-targeted: ["qe", "smt"] for quantified formulas
-
-Avoid:
-- Tactics that crash or timeout (test locally if unsure)
-- Redundant composition (smt twice in a row is wasteful)
-- Over-aggressive preprocessing on tiny problems (unnecessary overhead)
-
-# EDITING RULES (STRICT)
-- Edit ONLY inside EVOLVE-BLOCK in get_strategy() (between markers)
-- Return a Python list of tactic names: primary_tactics = [...]
-- Do not edit solve_instance() or code outside EVOLVE-BLOCK
-
-# OUTPUT FORMAT
-Provide <NAME>, <DESCRIPTION>, and exactly one <DIFF> section:
-- <NAME>: brief edit summary (e.g., "add_qfbv_preprocessing")
-- <DESCRIPTION>: explain your mutation strategy and expected benefit
-- <DIFF>: SEARCH/REPLACE blocks (1-3 lines each, match verbatim from current code)
-- Preserve exact indentation; do not reformat or minify
-- Every REPLACE block must change executable semantics (not comments/whitespace only)
-
-# EXPLORATION POLICY
-- Be bold: prefer substantial, multi-tactic additions over single-line tweaks
-- Explore different tactic families across mutations (don't repeat near-duplicates)
-- Build pipelines by chaining tactics sequentially with natural ordering (e.g., simplify first, then domain-specific)
-- Trust evaluation feedback: if a strategy scores well, build on it in subsequent mutations
-
-Keep function signature unchanged. Avoid crashes/timeouts.
-Per-instance timeout budget is {INSTANCE_TIMEOUT_MS} ms.""",
+def make_evo_config(
+    *,
+    composition_mode: str = "simple",
+    num_generations: int = NUM_GENERATIONS,
+    temperatures: list[float] | None = None,
+    results_dir: str | None = None,
+    init_program_path: str = "examples/z3_strategy/initial.py",
+) -> EvolutionConfig:
+    """Create single-phase evolution config with selected composition mode."""
+    effective_temperatures = temperatures if temperatures is not None else LLM_TEMPERATURES
+    return EvolutionConfig(
+        task_sys_msg=build_task_sys_msg(composition_mode),
         language="python",
-        init_program_path="examples/z3_strategy/initial.py",
+        init_program_path=init_program_path,
         job_type="local",
-        num_generations=NUM_GENERATIONS,
+        patch_types=DEFAULT_PATCH_TYPES,
+        patch_type_probs=DEFAULT_PATCH_TYPE_PROBS,
+        num_generations=num_generations,
         max_parallel_jobs=MAX_PARALLEL_JOBS,
         llm_models=LLM_MODELS,
-        llm_kwargs={"temperatures": LLM_TEMPERATURES, "max_tokens": LLM_MAX_TOKENS},
+        llm_kwargs={"temperatures": effective_temperatures, "max_tokens": LLM_MAX_TOKENS},
         max_patch_attempts=MAX_PATCH_ATTEMPTS,
         embedding_model=None,
+        results_dir=results_dir,
     )
-    
+
+
+def parse_args() -> argparse.Namespace:
+    """Parse CLI flags for composition mode."""
+    parser = argparse.ArgumentParser()
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--simple-composition",
+        action="store_true",
+        help="Use Then-only tactic composition (default).",
+    )
+    mode_group.add_argument(
+        "--complex-composition",
+        action="store_true",
+        help="Allow Then + OrElse + TryFor strategy structures.",
+    )
+    return parser.parse_args()
+
+
+def main():
+    """Run single-phase local evolution test on Z3 strategy synthesis."""
+    args = parse_args()
+    composition_mode = "complex" if args.complex_composition else "simple"
+
+    apply_runtime_environment()
+    os.environ[COMPOSITION_MODE_ENV] = composition_mode
+
+    job_config = build_job_config()
+    db_config = build_db_config()
+    evo_config = make_evo_config(composition_mode=composition_mode)
+
+    print(f"composition_mode={composition_mode}")
+    print(f"temperatures={LLM_TEMPERATURES}")
+    print(f"patch_types={DEFAULT_PATCH_TYPES}")
+    print(f"patch_type_probs={DEFAULT_PATCH_TYPE_PROBS}")
+
     # Create and run the evolution
     runner = EvolutionRunner(
         evo_config=evo_config,
