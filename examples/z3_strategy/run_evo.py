@@ -1,11 +1,11 @@
-"""Quick local runner for Z3 strategy synthesis evolution.
+"""Local runner for Stage 1a virtual-union Z3 strategy baseline.
 
 Usage:
-    python examples/z3_strategy/run_evo.py [--simple-composition | --complex-composition]
+    python examples/z3_strategy/run_evo.py
+    python examples/z3_strategy/run_evo.py --max_instances 5
 """
 
 import argparse
-import os
 
 from shinka.core import EvolutionRunner, EvolutionConfig
 from shinka.database import DatabaseConfig
@@ -21,79 +21,33 @@ from run_config import (
     EVAL_WALL_TIMEOUT,
     apply_runtime_environment,
 )
-from initial import available_tactics_list
+from initial import available_tactics_list, MAX_ARMS, MAX_TACTICS_PER_ARM
 
 
-COMPOSITION_MODE_ENV = "Z3_COMPOSITION_MODE"
 DEFAULT_PATCH_TYPES = ["diff"]
 DEFAULT_PATCH_TYPE_PROBS = [1.0]
 
 
-def build_task_sys_msg(composition_mode: str) -> str:
-    """Build system prompt for tactic evolution with selected composition mode."""
-    if composition_mode == "complex":
-        mode_rules = """
-    COMPOSITION MODE (COMPLEX):
-    - You may evolve these structured fields in EVOLVE-BLOCK:
-      mode, primary_tactics, fallback_tactics, use_tryfor, tryfor_share,
-      fallback_policy, max_fallbacks, force_terminal_smt, dedup_pipelines.
-    - Allowed composition constructs include Then, OrElse, and TryFor.
-    - Prefer richer pipelines when they improve solve-rate under timeout.
-"""
-    else:
-        mode_rules = """
-    COMPOSITION MODE (SIMPLE):
-    - Keep mode="tactic" and evolve mainly primary_tactics.
-    - Keep fallback_tactics empty and avoid OrElse/TryFor structures.
-    - Use Then-style sequential composition only.
-"""
+def build_task_sys_msg() -> str:
+    """Task text for a Stage 1a virtual-union portfolio of Then arms on QF_NIA."""
+    return f"""You are evolving a Z3 tactic portfolio for quantifier-free nonlinear integer arithmetic (QF_NIA).
 
-    return f"""You are an expert in SMT/SAT solving and Z3 solver strategy synthesis.
-    Evolve get_strategy() to maximize solve-rate on SMT-LIB benchmarks under strict runtime constraints.
-
-    MUTATION TARGET:
-    - Edit ONLY lines inside the EVOLVE-BLOCK in get_strategy().
-    - Do not edit solve_instance() or any code outside EVOLVE-BLOCK.
-    - Available tactics include: {available_tactics_list()}
-
-{mode_rules}
-
-    OUTPUT RULES (STRICT):
-    - Include <NAME>, <DESCRIPTION>, and exactly one <DIFF> section.
-    - In <DIFF>, include 2-4 SEARCH/REPLACE blocks.
-    - No prose outside those required tags.
-    - Preserve exact indentation/whitespace in SEARCH text.
-    - Every SEARCH block must match current code verbatim.
-    - Every REPLACE block must change executable behavior.
-    - Each SEARCH block must be 1-3 consecutive lines copied verbatim from # Current program.
-    - If unsure about exact formatting, use smaller SEARCH anchors.
-    - Do not minify or reformat SEARCH text (no multiline-to-single-line list rewrites).
-    - REPLACE blocks must only rewrite EVOLVE-BLOCK body lines.
-    - Do not include or reference code outside EVOLVE-BLOCK in SEARCH.
-
-    STRATEGY QUALITY RULES:
-    - Prefer robust generalization across arithmetic, bit-vector, and quantified cases.
-    - Every edit must change executable semantics.
-    - Forbidden edits: comments-only, whitespace-only, variable renaming-only,
-      reordering-only, or tactic synonyms that do not change behavior.
-    - Prefer strategy candidates that are structurally different from parent; avoid near-duplicates.
-
-    EXPLORATION POLICY:
-    - Be brave: prefer substantial semantic edits over tiny tweaks.
-    - Explore different tactic families (bit-blast/aig, qfbv, qe, qfnra-nlsat, sat)
-      instead of repeating near-identical variants.
-    - For arithmetic-heavy families (including QF_NRA-like behavior), explore
-      qe/nlsat/qfnra-nlsat combinations with careful timeout control.
-
-    Keep the function signature unchanged. Avoid crashes/timeouts.
-    Per-instance timeout budget is {INSTANCE_TIMEOUT_MS} ms."""
+Edit only the EVOLVE-BLOCK. Return portfolio_arms as a non-empty list of arms (at most {MAX_ARMS} arms). Each arm is a non-empty Then-chain of at most {MAX_TACTICS_PER_ARM} names from: {available_tactics_list()}.
+Fitness uses virtual union (Stage 1a): each arm is tried alone with a full {INSTANCE_TIMEOUT_MS} ms budget; the instance is solved if any arm solves; remaining arms are skipped after the first success. Prefer 2-3 diverse short arms that cover different instances (e.g. qfnia vs smt vs nla2bv+smt). Do not always use the maximum number of arms. Do not add tactic parameters, probes, OrElse, TryFor, free-form strategy strings, or evolved timeouts.
+Maximize solve rate. combined_score is solved/n. par10_avg is recorded for visibility; selection does not use it, and a lower PAR10 is not the objective.
+Do not crash. An unknown tactic name or empty arm fails that instance.
+Per-arm budget is {INSTANCE_TIMEOUT_MS} ms (10 seconds)."""
 
 
-def build_job_config() -> LocalJobConfig:
+def build_job_config(max_instances: int | None) -> LocalJobConfig:
     """Create job config for local evaluation."""
+    extra = {}
+    if max_instances is not None:
+        extra["max_instances"] = max_instances
     return LocalJobConfig(
         eval_program_path="examples/z3_strategy/evaluate.py",
         time=EVAL_WALL_TIMEOUT,
+        extra_cmd_args=extra,
     )
 
 
@@ -107,16 +61,15 @@ def build_db_config() -> DatabaseConfig:
 
 def make_evo_config(
     *,
-    composition_mode: str = "simple",
     num_generations: int = NUM_GENERATIONS,
     temperatures: list[float] | None = None,
     results_dir: str | None = None,
     init_program_path: str = "examples/z3_strategy/initial.py",
 ) -> EvolutionConfig:
-    """Create single-phase evolution config with selected composition mode."""
+    """Create the Stage 1a virtual-union evolution config (no embedding / novelty)."""
     effective_temperatures = temperatures if temperatures is not None else LLM_TEMPERATURES
     return EvolutionConfig(
-        task_sys_msg=build_task_sys_msg(composition_mode),
+        task_sys_msg=build_task_sys_msg(),
         language="python",
         init_program_path=init_program_path,
         job_type="local",
@@ -133,47 +86,41 @@ def make_evo_config(
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse CLI flags for composition mode."""
+    """Parse the optional smoke-test instance cap."""
     parser = argparse.ArgumentParser()
-    mode_group = parser.add_mutually_exclusive_group()
-    mode_group.add_argument(
-        "--simple-composition",
-        action="store_true",
-        help="Use Then-only tactic composition (default).",
-    )
-    mode_group.add_argument(
-        "--complex-composition",
-        action="store_true",
-        help="Allow Then + OrElse + TryFor strategy structures.",
+    parser.add_argument(
+        "--max_instances",
+        type=int,
+        default=None,
+        help="Evaluate only the first N train files (default: every file).",
     )
     return parser.parse_args()
 
 
 def main():
-    """Run single-phase local evolution test on Z3 strategy synthesis."""
+    """Run the Stage 1a virtual-union baseline on the Leipzig 150 set."""
     args = parse_args()
-    composition_mode = "complex" if args.complex_composition else "simple"
-
     apply_runtime_environment()
-    os.environ[COMPOSITION_MODE_ENV] = composition_mode
 
-    job_config = build_job_config()
+    job_config = build_job_config(args.max_instances)
     db_config = build_db_config()
-    evo_config = make_evo_config(composition_mode=composition_mode)
+    evo_config = make_evo_config()
 
-    print(f"composition_mode={composition_mode}")
+    print(f"models={LLM_MODELS}")
     print(f"temperatures={LLM_TEMPERATURES}")
+    print(f"max_tokens={LLM_MAX_TOKENS}")
+    print(f"max_instances={args.max_instances}")
     print(f"patch_types={DEFAULT_PATCH_TYPES}")
-    print(f"patch_type_probs={DEFAULT_PATCH_TYPE_PROBS}")
+    print(f"max_parallel_jobs={MAX_PARALLEL_JOBS}")
+    print("embedding_model=None")
+    print("eval_mode=virtual_union")
 
-    # Create and run the evolution
     runner = EvolutionRunner(
         evo_config=evo_config,
         job_config=job_config,
         db_config=db_config,
         verbose=True,
     )
-    
     runner.run()
 
 
