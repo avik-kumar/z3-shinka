@@ -1,4 +1,4 @@
-# z3alpha UCT / PUCT on `qf_nia_dev`
+# z3alpha UCT / PUCT on `qfnia_dev`
 
 [z3alpha](https://github.com/avik-kumar/z3alpha) (branch **`llm`**) runs stage-1 linear MCTS on the **train** split only. Holdout **test** scoring is a separate export step, mirroring Shinka.
 
@@ -8,7 +8,7 @@
 |----------|---------|
 | `Z3ALPHA_ROOT` | Clone of `avik-kumar/z3alpha` @ `llm` (default: `/agent/repos/z3alpha`) |
 | `Z3_SHINKA_ROOT` | This repository (auto-set by `scripts/run_z3alpha_*.sh`) |
-| Train / test dirs | `data/qf_nia_dev/train/benchmarks`, `data/qf_nia_dev/test/benchmarks` |
+| Train / test dirs | `data/qfnia_dev/train/benchmarks`, `data/qfnia_dev/test/benchmarks` |
 
 Until Phase 0 installs the full Leipzig dev split (**89 train / 61 test**), the repo may ship a smaller **provisional** smoke slice only. Phase 0 must **replace** that tree; do not keep the smoke slice as canonical.
 
