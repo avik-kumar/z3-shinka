@@ -10,6 +10,8 @@
 | `Z3_SHINKA_ROOT` | This repository (auto-set by `scripts/run_z3alpha_*.sh`) |
 | Train / test dirs | `data/qf_nia_dev/train/benchmarks`, `data/qf_nia_dev/test/benchmarks` |
 
+Until Phase 0 installs the full Leipzig dev split (**89 train / 61 test**), the repo may ship a smaller **provisional** smoke slice only. Phase 0 must **replace** that tree; do not keep the smoke slice as canonical.
+
 Install z3alpha once:
 
 ```bash
