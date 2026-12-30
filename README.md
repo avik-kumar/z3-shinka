@@ -8,7 +8,14 @@ This project evolves a solver strategy in `examples/z3_strategy/initial.py` by m
 
 The core approach is to keep a minimal baseline (`primary_tactics = ["smt"]`) and let the LLM discover stronger sequential tactic pipelines (Then composition) from a curated list of tactic building blocks. Evolution runs in generations, keeps an archive of useful programs, and exploits evaluation feedback to refine strategy quality.
 
-Dev benchmarks live under `data/qfnia_dev/train/benchmarks` (evolution fitness) and `data/qfnia_dev/test/benchmarks` (holdout). Until Phase 0 installs the full split, smoke tests can use `examples/z3_strategy/fixtures/smoke/benchmarks`.
+Dev benchmarks live under `data/qfnia_dev/train/benchmarks` (89 instances, evolution fitness) and `data/qfnia_dev/test/benchmarks` (61, holdout). Install from the frozen Leipzig 150 bundle (not a full FastSMT download):
+
+```bash
+# After placing data/qf_nia_leipzig_150/ (train/, train2/, test/, manifest.csv):
+python examples/z3_strategy/install_qfnia_dev.py --remove-source
+```
+
+Until the full split is installed, smoke tests can use `examples/z3_strategy/fixtures/smoke/benchmarks`.
 
 The execution model enforces strict wall-clock limits per instance via subprocess timeout guards, while still allowing rich in-process tactic composition for actual solving. This keeps runs safe and bounded, while preserving flexibility for evolved strategy behavior.
 

@@ -6,7 +6,7 @@ Fair progression from plain LLM evolution toward an MCTS/LLM hybrid on a **Stage
 
 - Strategy shape: `portfolio_arms` = list of Then-chains of QF_NIA tactic names
 - **No OrElse / TryFor / probes** in the Stage 1a/1b story (those belong to z3alpha Stage 2)
-- Train: `../z3alpha/data/custom/qf_nia_leipzig_150/benchmarks` (150 files); per-arm budget 10s; objective = solve rate
+- Train: `data/qfnia_dev/train/benchmarks` (89 files); holdout `data/qfnia_dev/test/benchmarks` (61); per-arm budget 10s; objective = solve rate
 - Mutation model: `qwen/qwen3-coder-next` at temperature 0.2
 - `embedding_model=None` for Stage 1a (novelty is a later orthogonal lever)
 

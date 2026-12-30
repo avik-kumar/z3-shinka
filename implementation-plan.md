@@ -28,11 +28,10 @@ Each runner needs a small smoke option and a full Leipzig 150 path. Each runner 
 
 ## Dataset
 
-1. Recover the frozen Leipzig 150 copy that was saved off this machine, including its manifest.
-2. Place it so z3-shinka and z3alpha sit side by side, and the Stage 1a path `../z3alpha/data/custom/qf_nia_leipzig_150/benchmarks` resolves.
-3. Bring in the existing sampler (`scripts/create_stratified_dataset.py` and `scripts/stratified_dataset_lib.py` from the older z3alpha checkout). That sampler is not on the current z3alpha GitHub branches `main`, `llm`, or `crlf-fix`.
-4. Use the sampler to recreate or audit the set. Paper runs use the frozen 150, because rescreening can change bucket membership.
-5. Add a command that verifies the dataset and prints a manifest hash.
+1. **Dev split (authoritative):** `data/qfnia_dev/` — flat `train/benchmarks/` (89) and `test/benchmarks/` (61), plus `manifest.csv` and `split_summary.json`. Evolution uses train only; test is holdout scoring.
+2. **Install:** place frozen `data/qf_nia_leipzig_150/` (`train/`, `train2/`, `test/`, `manifest.csv`), then `python examples/z3_strategy/install_qfnia_dev.py [--remove-source]`. Validates 89+61=150 and disjoint basenames.
+3. **No full FastSMT download on cloud dev** — `download_fastsmt_benchmarks.sh` / ETH tarball are evaluation-PC only. `resample_leipzig_150.py` documents legacy `DEFAULT_DATASET` under `../z3alpha/data/custom/` for audit recovery.
+4. Verify `train_hash` / `test_hash` against `split_summary.json` before paper-shaped runs.
 
 ## Baseline and method work
 

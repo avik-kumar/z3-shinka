@@ -20,9 +20,15 @@ October OrElse scores stay out of the main comparison. That run used sequential 
 
 ## Dataset
 
-The frozen Leipzig 150 set was saved off this cloud machine. It can also be recreated with the existing sampler script. Final paper runs use one frozen 150-instance set. Rescreening on another machine can move instances across easy, medium, and hard buckets if timings differ, so a rebuild is for audit and recovery, and the paper table uses the frozen copy.
+Development and paper-shaped comparison runs use the **QF_NIA dev split** in `z3-shinka`:
 
-Expected mix: 90 easy, 30 medium, 30 hard. Per-instance timeout for the comparison: 10 seconds.
+- `data/qfnia_dev/train/benchmarks/` — 89 instances (search / fitness only)
+- `data/qfnia_dev/test/benchmarks/` — 61 instances (holdout scoring only)
+- `data/qfnia_dev/manifest.csv`, `data/qfnia_dev/split_summary.json` — fixed partition and content hashes
+
+The underlying 150 instances are the same stratified Leipzig QF_NIA mix (90 easy, 30 medium, 30 hard at 10s screening). Install from the frozen `data/qf_nia_leipzig_150` bundle via `examples/z3_strategy/install_qfnia_dev.py` without re-randomizing splits. Full FastSMT corpus download and re-screening are **evaluation-PC only**; committed `qfnia_dev` hashes are authoritative for dev.
+
+Per-instance timeout for the comparison: 10 seconds.
 
 ## What every method reports
 
