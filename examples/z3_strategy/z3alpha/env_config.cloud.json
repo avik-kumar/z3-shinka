@@ -1,0 +1,5 @@
+{
+  "machine_name": "cursor-cloud",
+  "z3_path": "z3",
+  "workers": 2
+}

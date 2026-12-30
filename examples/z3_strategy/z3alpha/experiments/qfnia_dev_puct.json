@@ -1,0 +1,11 @@
+{
+  "logic": "QF_NIA",
+  "train_dir": ".",
+  "timeout": 2,
+  "mcts_sims": 2,
+  "branched_sims": 10,
+  "max_ln_strategies": 3,
+  "value_type": "par10",
+  "parent_log_dir": ".cache/z3alpha_runs/puct",
+  "log_level": "INFO"
+}
