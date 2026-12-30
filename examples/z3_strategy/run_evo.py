@@ -11,6 +11,7 @@ from shinka.core import EvolutionRunner, EvolutionConfig
 from shinka.database import DatabaseConfig
 from shinka.launch import LocalJobConfig
 from run_config import (
+    DATASET_ROOT,
     INSTANCE_TIMEOUT_MS,
     NUM_GENERATIONS,
     MAX_PARALLEL_JOBS,
@@ -19,7 +20,11 @@ from run_config import (
     LLM_TEMPERATURES,
     LLM_MAX_TOKENS,
     EVAL_WALL_TIMEOUT,
+    TRAIN_BENCHMARK_DIR,
+    TEST_BENCHMARK_DIR,
     apply_runtime_environment,
+    dataset_hash_for_split,
+    load_split_summary,
 )
 from initial import available_tactics_list, MAX_ARMS, MAX_TACTICS_PER_ARM
 
@@ -106,9 +111,24 @@ def main():
     db_config = build_db_config()
     evo_config = make_evo_config()
 
+    summary = load_split_summary()
+    train_hash = dataset_hash_for_split("train")
+    test_hash = dataset_hash_for_split("test")
+
     print(f"temperatures={LLM_TEMPERATURES}")
     print(f"patch_types={DEFAULT_PATCH_TYPES}")
     print(f"patch_type_probs={DEFAULT_PATCH_TYPE_PROBS}")
+    print("dataset_split=train")
+    print(f"dataset_root={DATASET_ROOT}")
+    print(f"train_benchmark_dir={TRAIN_BENCHMARK_DIR}")
+    print(f"test_benchmark_dir={TEST_BENCHMARK_DIR}")
+    print(f"train_hash={train_hash}")
+    print(f"test_hash={test_hash}")
+    if summary:
+        print(
+            f"split_summary train_count={summary.get('train_count')} "
+            f"test_count={summary.get('test_count')}"
+        )
 
     runner = EvolutionRunner(
         evo_config=evo_config,

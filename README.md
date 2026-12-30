@@ -8,6 +8,8 @@ This project evolves a solver strategy in `examples/z3_strategy/initial.py` by m
 
 The core approach is to keep a minimal baseline (`primary_tactics = ["smt"]`) and let the LLM discover stronger sequential tactic pipelines (Then composition) from a curated list of tactic building blocks. Evolution runs in generations, keeps an archive of useful programs, and exploits evaluation feedback to refine strategy quality.
 
+Dev benchmarks live under `data/qfnia_dev/train/benchmarks` (evolution fitness) and `data/qfnia_dev/test/benchmarks` (holdout). Until Phase 0 installs the full split, smoke tests can use `examples/z3_strategy/fixtures/smoke/benchmarks`.
+
 The execution model enforces strict wall-clock limits per instance via subprocess timeout guards, while still allowing rich in-process tactic composition for actual solving. This keeps runs safe and bounded, while preserving flexibility for evolved strategy behavior.
 
 ## Baseline
@@ -22,32 +24,36 @@ The execution model enforces strict wall-clock limits per instance via subproces
 
 ```bash
 uv venv --python 3.11
-.venv\Scripts\activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 uv pip install -e .
+```
+
+### Linux: `python` on PATH
+
+Local Shinka jobs invoke `python`. If only `python3` is installed, prepend the repo shim:
+
+```bash
+chmod +x scripts/shinka_python
+export PATH="$(pwd)/scripts:$PATH"
+ln -sf shinka_python scripts/python
 ```
 
 ### 2) Run Z3 evolution
 
 ```bash
-python examples/z3_strategy/run_evo.py
+python3 examples/z3_strategy/run_evo.py
 ```
 
-### 2b) Composition mode parameter
-
-`run_evo.py` supports composition-mode flags:
+### 3) Train vs test / holdout
 
 ```bash
-# Default behavior (Then-only style)
-python examples/z3_strategy/run_evo.py --simple-composition
-
-# Advanced behavior (Then + OrElse + TryFor structures)
-python examples/z3_strategy/run_evo.py --complex-composition
+python3 examples/z3_strategy/evaluate.py --program_path examples/z3_strategy/initial.py --split train
+python3 examples/z3_strategy/score_holdout.py --program_path results_<run>/best/main.py --run_dir results_<run>
 ```
 
-- `--simple-composition`: keeps evolution focused on sequential tactic pipelines.
-- `--complex-composition`: allows richer fallback and timeout-aware strategy structures.
+Test eval writes `shared_result.json` and `shared_result_test.json` (`split`: `test`).
 
-### 3) Inspect outputs
+### 4) Inspect outputs
 
 - New run artifacts are written to a `results_*` directory
 - Candidate programs, metrics, and generation outputs are stored there
