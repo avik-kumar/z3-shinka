@@ -180,6 +180,9 @@ results_*/
 # Local benchmark/tests data
 tests/
 
+# Dev dataset install target (benchmarks installed locally)
+data/qfnia_dev/
+
 # Other example projects
 examples/adas_aime/
 examples/ale_bench/

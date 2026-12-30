@@ -3,9 +3,11 @@
 Usage:
     python examples/z3_strategy/run_evo.py
     python examples/z3_strategy/run_evo.py --max_instances 5
+    python examples/z3_strategy/run_evo.py --max_instances 5 --num_generations 2
 """
 
 import argparse
+from pathlib import Path
 
 from shinka.core import EvolutionRunner, EvolutionConfig
 from shinka.database import DatabaseConfig
@@ -19,7 +21,9 @@ from run_config import (
     LLM_TEMPERATURES,
     LLM_MAX_TOKENS,
     EVAL_WALL_TIMEOUT,
+    TRAIN_BENCHMARK_DIR,
     apply_runtime_environment,
+    read_split_summary,
 )
 from initial import available_tactics_list, MAX_ARMS, MAX_TACTICS_PER_ARM
 
@@ -86,13 +90,19 @@ def make_evo_config(
 
 
 def parse_args() -> argparse.Namespace:
-    """Parse the optional smoke-test instance cap."""
+    """Parse optional smoke caps."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--max_instances",
         type=int,
         default=None,
         help="Evaluate only the first N train files (default: every file).",
+    )
+    parser.add_argument(
+        "--num_generations",
+        type=int,
+        default=None,
+        help=f"Evolution generations (default: {NUM_GENERATIONS}).",
     )
     return parser.parse_args()
 
@@ -104,11 +114,27 @@ def main():
 
     job_config = build_job_config(args.max_instances)
     db_config = build_db_config()
-    evo_config = make_evo_config()
+    num_generations = (
+        args.num_generations if args.num_generations is not None else NUM_GENERATIONS
+    )
+    evo_config = make_evo_config(num_generations=num_generations)
 
+    summary = read_split_summary()
+    if summary:
+        print(f"dataset_split=train train_hash={summary.get('train_hash')}")
+        print(f"test_hash={summary.get('test_hash')}")
+    elif not Path(TRAIN_BENCHMARK_DIR).is_dir():
+        print(f"WARNING: train benchmarks missing at {TRAIN_BENCHMARK_DIR}")
+
+    print(f"models={LLM_MODELS}")
+    print(f"num_generations={num_generations}")
     print(f"temperatures={LLM_TEMPERATURES}")
+    print(f"max_tokens={LLM_MAX_TOKENS}")
+    print(f"max_instances={args.max_instances}")
     print(f"patch_types={DEFAULT_PATCH_TYPES}")
-    print(f"patch_type_probs={DEFAULT_PATCH_TYPE_PROBS}")
+    print(f"max_parallel_jobs={MAX_PARALLEL_JOBS}")
+    print("embedding_model=None")
+    print("eval_mode=virtual_union")
 
     runner = EvolutionRunner(
         evo_config=evo_config,

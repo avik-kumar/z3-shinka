@@ -1,0 +1,3 @@
+#!/bin/sh
+# Shinka local jobs invoke `python`; on Ubuntu only python3 may exist.
+exec python3 "$@"
