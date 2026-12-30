@@ -16,7 +16,7 @@ from pathlib import Path
 from result_schema import sha256_benchmark_dir
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_OUT = _REPO_ROOT / "data" / "qf_nia_dev"
+DEFAULT_OUT = _REPO_ROOT / "data" / "qfnia_dev"
 
 
 def _copy_flat(src_dir: Path, dst_dir: Path) -> list[dict]:
@@ -161,7 +161,7 @@ def _write_outputs(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Install qf_nia_dev dataset layout.")
+    parser = argparse.ArgumentParser(description="Install qfnia_dev dataset layout.")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument(
