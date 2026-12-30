@@ -7,6 +7,16 @@ import json
 from pathlib import Path
 from typing import Any
 
+# Documented optional top-level keys on shared_result.json artifacts.
+OPTIONAL_TOP_LEVEL_KEYS = (
+    "split",
+    "dataset_hash",
+    "cache_hits",
+    "cache_misses",
+    "budget_solver_evals",
+    "solver_evaluation_count",
+)
+
 
 def sha256_benchmark_dir(benchmark_dir: str | Path) -> str:
     """Content-addressed hash over sorted .smt2 paths and file bytes."""

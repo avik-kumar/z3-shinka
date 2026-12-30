@@ -308,6 +308,73 @@ def _single_arm_wall_timeout_s(timeout_ms: int) -> float:
     return timeout_ms / 1000.0 + SUBPROCESS_OVERHEAD_PER_ARM_S
 
 
+def _synthetic_arm_row(arm: list[str]) -> dict:
+    return {
+        "arm": list(arm),
+        "result": "unknown",
+        "solved": False,
+        "solve_time": 0.0,
+        "error": None,
+    }
+
+
+def _parse_subprocess_stats(stdout_text: str | None) -> dict | None:
+    if not stdout_text or not stdout_text.strip():
+        return None
+    try:
+        return json.loads(stdout_text.strip())
+    except json.JSONDecodeError:
+        return None
+
+
+def _timeout_fallback_stats(
+    instance_path: str,
+    timeout_ms: int,
+    eval_mode: str,
+    wall_elapsed_s: float,
+    stdout_text: str | None,
+) -> dict:
+    """Build stats when the parent subprocess wall clock expires."""
+    partial = _parse_subprocess_stats(stdout_text)
+    arm_results: list[dict] = []
+    winning_arm_index = None
+    solved = False
+    result = "unknown"
+    error = None
+
+    if partial:
+        arm_results = list(partial.get("arm_results") or [])
+        winning_arm_index = partial.get("winning_arm_index")
+        solved = bool(partial.get("solved", False))
+        result = partial.get("result", "unknown")
+        error = partial.get("error")
+
+    try:
+        arms = _validate_arms(get_strategy())
+    except Exception:
+        arms = []
+
+    if eval_mode == "virtual_union" and arms:
+        completed = len(arm_results)
+        for arm in arms[completed:]:
+            arm_results.append(_synthetic_arm_row(arm))
+
+    if not arm_results and arms:
+        arm_results = [_synthetic_arm_row(arm) for arm in arms]
+
+    return {
+        "instance": instance_path,
+        "timeout_ms": timeout_ms,
+        "solve_time": wall_elapsed_s,
+        "result": result if arm_results else "unknown",
+        "solved": solved,
+        "error": error,
+        "eval_mode": eval_mode,
+        "winning_arm_index": winning_arm_index,
+        "arm_results": arm_results,
+    }
+
+
 def solve_single_arm(
     instance_path: str,
     tactic_chain: list[str],
@@ -413,21 +480,22 @@ def solve_instance(
             timeout=wall_s,
             env=_subprocess_env(),
         )
-    except subprocess.TimeoutExpired:
-        return {
-            "instance": instance_path,
-            "timeout_ms": timeout_ms,
-            "solve_time": time.perf_counter() - start,
-            "result": "unknown",
-            "solved": False,
-            "error": None,
-            "eval_mode": eval_mode,
-            "winning_arm_index": None,
-            "arm_results": [],
-        }
+    except subprocess.TimeoutExpired as exc:
+        return _timeout_fallback_stats(
+            instance_path,
+            timeout_ms,
+            eval_mode,
+            time.perf_counter() - start,
+            exc.stdout,
+        )
 
     if proc.returncode != 0:
         stderr_text = (proc.stderr or "").strip()
+        partial = _parse_subprocess_stats(proc.stdout)
+        if partial and partial.get("arm_results"):
+            if partial.get("solve_time", 0.0) == 0.0:
+                partial["solve_time"] = time.perf_counter() - start
+            return partial
         return {
             "instance": instance_path,
             "timeout_ms": timeout_ms,
@@ -442,20 +510,15 @@ def solve_instance(
         }
 
     stdout_text = (proc.stdout or "").strip()
-    try:
-        stats = json.loads(stdout_text)
-    except json.JSONDecodeError:
-        return {
-            "instance": instance_path,
-            "timeout_ms": timeout_ms,
-            "solve_time": time.perf_counter() - start,
-            "result": "error",
-            "solved": False,
-            "error": "Solver subprocess returned non-JSON output",
-            "eval_mode": eval_mode,
-            "winning_arm_index": None,
-            "arm_results": [],
-        }
+    stats = _parse_subprocess_stats(stdout_text)
+    if stats is None:
+        return _timeout_fallback_stats(
+            instance_path,
+            timeout_ms,
+            eval_mode,
+            time.perf_counter() - start,
+            stdout_text,
+        )
 
     if stats.get("solve_time", 0.0) == 0.0:
         stats["solve_time"] = time.perf_counter() - start

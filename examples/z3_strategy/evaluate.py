@@ -54,6 +54,12 @@ def get_smt_instances(benchmark_dir: str = BENCHMARK_DIR) -> list[str]:
     return instances
 
 
+def _instance_basename(instance_path: str | None) -> str:
+    if not instance_path:
+        return ""
+    return Path(instance_path).name
+
+
 def get_kwargs(run_idx: int) -> dict:
     """Kwargs for one run_experiment call (legacy subprocess path)."""
     return {
@@ -64,7 +70,11 @@ def get_kwargs(run_idx: int) -> dict:
 
 
 def aggregate_metrics(results: list) -> dict:
-    """Aggregate per-instance stats into Shinka metrics."""
+    """Aggregate per-instance stats into Shinka metrics.
+
+    Stage 1b will map ``private`` → ``metrics["text_feedback"]`` when
+    ``use_text_feedback=True``.
+    """
     solved_count = 0
     total_count = len(results)
     solve_times = []
@@ -75,20 +85,24 @@ def aggregate_metrics(results: list) -> dict:
     timeouts = 0
     winning_arm_counts: Counter = Counter()
     arm_solve_counts: Counter = Counter()
+    unsolved_instance_ids: list[str] = []
 
     per_instance_results = []
 
     for stats in results:
         win_idx = stats.get("winning_arm_index")
+        arm_results = stats.get("arm_results") or []
+        instance_id = _instance_basename(stats.get("instance"))
         per_instance_results.append(
             {
                 "instance": stats.get("instance"),
+                "instance_id": instance_id,
                 "result": stats.get("result"),
                 "solve_time": stats.get("solve_time", 0.0),
                 "error": stats.get("error"),
                 "eval_mode": stats.get("eval_mode"),
                 "winning_arm_index": win_idx,
-                "arm_results": stats.get("arm_results"),
+                "arm_results": arm_results,
             }
         )
 
@@ -97,7 +111,7 @@ def aggregate_metrics(results: list) -> dict:
             solve_times.append(stats.get("solve_time", 0.0))
             if win_idx is not None:
                 winning_arm_counts[int(win_idx)] += 1
-            for i, arm_out in enumerate(stats.get("arm_results") or []):
+            for i, arm_out in enumerate(arm_results):
                 if arm_out.get("solved"):
                     arm_solve_counts[i] += 1
 
@@ -106,6 +120,8 @@ def aggregate_metrics(results: list) -> dict:
             elif stats["result"] == "unsat":
                 unsat_count += 1
         else:
+            if instance_id:
+                unsolved_instance_ids.append(instance_id)
             if stats["result"] == "unknown":
                 unknown_count += 1
                 timeouts += 1
@@ -143,6 +159,9 @@ def aggregate_metrics(results: list) -> dict:
         },
         "private": {
             "per_instance_results": per_instance_results,
+            "unsolved_instance_ids": sorted(unsolved_instance_ids),
+            "per_arm_unique_solve_counts": dict(sorted(arm_solve_counts.items())),
+            "winning_arm_histogram": dict(sorted(winning_arm_counts.items())),
         },
         "extra_data": {
             "benchmark_dir": _BENCHMARK_DIR,
