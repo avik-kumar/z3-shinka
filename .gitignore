@@ -183,8 +183,7 @@ results_*/
 # Local benchmark/tests data
 tests/
 
-# Dev dataset install target (benchmarks installed locally)
-data/qfnia_dev/
+# Frozen dev split is committed under data/qfnia_dev/
 
 # Other example projects
 examples/adas_aime/

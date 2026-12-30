@@ -1,8 +1,17 @@
 {
-  "note": "Stub until Phase 0 install_qfnia_dev.py lands; hashes recomputed from benchmark dirs when empty.",
-  "train_count": 0,
-  "test_count": 0,
-  "train_hash": "",
-  "test_hash": "",
-  "screening": "Phase 0 will set 89 train + 61 test from Leipzig 150 partition."
+  "logic": "QF_NIA",
+  "dataset": "qfnia_dev",
+  "train_instances": 89,
+  "test_instances": 61,
+  "total_instances": 150,
+  "partition_rule": "train/ and train2/ -> train; test/ -> test",
+  "source_manifest": "data/qf_nia_leipzig_150/manifest.csv",
+  "train_benchmark_hash": "0f8c6a290dfba532f88981079161d8d15725c787615a04f569ef52d6d96619f0",
+  "test_benchmark_hash": "eb96c5814aff22cccee5655cbfe1455b9fc4bad966c167a1708f2c6ff89eea4e",
+  "train_count": 89,
+  "test_count": 61,
+  "total_count": 150,
+  "train_hash": "351bdf741e17c30798e5c572b648eae95151b8660c02a68d4d1a9c783fbf3179",
+  "test_hash": "1d08055ffc212b837e8991af43f22d6d9cd9f2608eda079fb236c90df5959a70",
+  "screening_note": "train/ and train2/ -> train; test/ -> test"
 }
