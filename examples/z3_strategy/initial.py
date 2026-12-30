@@ -239,11 +239,14 @@ def _solve_instance_internal(
     return _solve_instance_virtual_union(instance_path, timeout_ms)
 
 
+_SUBPROCESS_WALL_OVERHEAD_S = 5.0
+
+
 def _subprocess_wall_timeout_s(timeout_ms: int, eval_mode: str) -> float:
     """Virtual union may run up to MAX_ARMS full budgets; ParOr uses one."""
     if eval_mode == "par_or":
-        return timeout_ms / 1000.0
-    return (timeout_ms * MAX_ARMS) / 1000.0
+        return timeout_ms / 1000.0 + _SUBPROCESS_WALL_OVERHEAD_S
+    return (timeout_ms * MAX_ARMS) / 1000.0 + _SUBPROCESS_WALL_OVERHEAD_S
 
 
 def solve_instance(

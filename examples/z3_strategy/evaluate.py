@@ -11,7 +11,8 @@ from collections import Counter
 from pathlib import Path
 
 from shinka.core import run_shinka_eval
-from run_config import BENCHMARK_DIR, INSTANCE_TIMEOUT_MS
+from run_config import BENCHMARK_DIR, TEST_DIR, INSTANCE_TIMEOUT_MS
+from result_schema import sha256_benchmark_dir, write_shared_result
 
 TIMEOUT_MS = INSTANCE_TIMEOUT_MS
 _INSTANCES: list[str] = []
@@ -114,6 +115,16 @@ def aggregate_metrics(results: list) -> dict:
     solve_rate = solved_count / total_count if total_count > 0 else 0.0
     avg_solve_time = sum(solve_times) / len(solve_times) if solve_times else 0.0
 
+    unsolved_ids = []
+    for stats in results:
+        if not stats.get("solved", False):
+            inst = stats.get("instance") or ""
+            unsolved_ids.append(Path(inst).stem)
+
+    solver_evaluation_count = sum(
+        len(stats.get("arm_results") or []) for stats in results
+    )
+
     return {
         "combined_score": solve_rate,
         "public": {
@@ -133,7 +144,11 @@ def aggregate_metrics(results: list) -> dict:
         },
         "private": {
             "per_instance_results": per_instance_results,
+            "unsolved_instance_ids": unsolved_ids,
+            "per_arm_unique_solve_counts": dict(sorted(arm_solve_counts.items())),
+            "winning_arm_histogram": dict(sorted(winning_arm_counts.items())),
         },
+        "solver_evaluation_count": solver_evaluation_count,
         "extra_data": {
             "benchmark_dir": _BENCHMARK_DIR,
             "timeout_ms": TIMEOUT_MS,
@@ -173,6 +188,7 @@ def main(
     results_dir: str,
     max_instances: int = None,
     benchmark_dir: str = None,
+    split: str = "train",
     deploy_par_or: bool = False,
 ):
     """
@@ -186,7 +202,12 @@ def main(
         deploy_par_or (bool): If True, score with true z3.ParOr (not virtual union)
     """
     global _INSTANCES, _BENCHMARK_DIR, _EVAL_MODE
-    directory = benchmark_dir or BENCHMARK_DIR
+    if benchmark_dir:
+        directory = benchmark_dir
+    elif split == "test":
+        directory = TEST_DIR
+    else:
+        directory = BENCHMARK_DIR
     _BENCHMARK_DIR = str(directory)
     _EVAL_MODE = "par_or" if deploy_par_or else "virtual_union"
     if deploy_par_or:
@@ -213,6 +234,18 @@ def main(
         validate_fn=validate_fn,
     )
 
+    bench_path = Path(directory)
+    dataset_hash = sha256_benchmark_dir(bench_path) if bench_path.is_dir() else ""
+    shared_path = write_shared_result(
+        results_dir,
+        split=split,
+        dataset_hash=dataset_hash,
+        metrics=metrics,
+        program_path=program_path,
+        extra={"eval_mode": _EVAL_MODE},
+    )
+    print(f"Wrote {shared_path}")
+
     return metrics, correct, err
 
 
@@ -231,11 +264,17 @@ if __name__ == "__main__":
         help="Dir to save results (metrics.json, correct.json)",
     )
     parser.add_argument(
+        "--split",
+        choices=("train", "test"),
+        default="train",
+        help="Dataset split (default: train). Overrides --benchmark-dir when set.",
+    )
+    parser.add_argument(
         "--benchmark-dir",
         dest="benchmark_dir",
         type=str,
         default=None,
-        help="Directory of .smt2 files (default: Leipzig 150 custom set)",
+        help="Directory of .smt2 files (default: train or test dir from run_config)",
     )
     parser.add_argument(
         "--max_instances",
@@ -257,6 +296,7 @@ if __name__ == "__main__":
         parsed_args.results_dir,
         max_instances=parsed_args.max_instances,
         benchmark_dir=parsed_args.benchmark_dir,
+        split=parsed_args.split,
         deploy_par_or=parsed_args.deploy_par_or,
     )
 
