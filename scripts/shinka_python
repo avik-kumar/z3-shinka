@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Shinka local launchers invoke `python`; on many Linux images only `python3` exists.
+exec python3 "$@"

@@ -1,0 +1,8 @@
+{
+  "note": "Stub until Phase 0 install_qfnia_dev.py lands; hashes recomputed from benchmark dirs when empty.",
+  "train_count": 0,
+  "test_count": 0,
+  "train_hash": "",
+  "test_hash": "",
+  "screening": "Phase 0 will set 89 train + 61 test from Leipzig 150 partition."
+}

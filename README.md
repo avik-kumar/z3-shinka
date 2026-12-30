@@ -8,6 +8,8 @@ This project evolves a solver strategy in `examples/z3_strategy/initial.py` by m
 
 The core approach is to keep a minimal baseline (`primary_tactics = ["smt"]`) and let the LLM discover stronger sequential tactic pipelines (Then composition) from a curated list of tactic building blocks. Evolution runs in generations, keeps an archive of useful programs, and exploits evaluation feedback to refine strategy quality.
 
+**Dev dataset:** benchmark instances live under `data/qfnia_dev/train/benchmarks` (evolution / fitness) and `data/qfnia_dev/test/benchmarks` (holdout only). Install or refresh the split with `examples/z3_strategy/install_qfnia_dev.py` when that script is available (Phase 0).
+
 The execution model enforces strict wall-clock limits per instance via subprocess timeout guards, while still allowing rich in-process tactic composition for actual solving. This keeps runs safe and bounded, while preserving flexibility for evolved strategy behavior.
 
 ## Baseline
@@ -22,9 +24,21 @@ The execution model enforces strict wall-clock limits per instance via subproces
 
 ```bash
 uv venv --python 3.11
-.venv\Scripts\activate
+.venv\Scripts\activate   # Linux/macOS: source .venv/bin/activate
 uv pip install -e .
 ```
+
+### Linux: `python` vs `python3`
+
+Shinka’s local job launcher invokes `python` on `PATH`. On many Linux VMs only `python3` is installed. Either symlink `python` → `python3`, or prepend this repo’s shim (run from the repo root):
+
+```bash
+chmod +x scripts/shinka_python
+export PATH="$(pwd)/scripts:$PATH"
+ln -sf shinka_python scripts/python   # optional: expose as `python`
+```
+
+Use `python3` explicitly when running `run_evo.py` / `evaluate.py` by hand.
 
 ### 2) Run Z3 evolution
 
@@ -47,7 +61,19 @@ python examples/z3_strategy/run_evo.py --complex-composition
 - `--simple-composition`: keeps evolution focused on sequential tactic pipelines.
 - `--complex-composition`: allows richer fallback and timeout-aware strategy structures.
 
-### 3) Inspect outputs
+### 3) Evaluate train vs test / holdout
+
+Evolution scores candidates on the **train** split by default (`examples/z3_strategy/run_config.py` → `TRAIN_BENCHMARK_DIR`).
+
+```bash
+# Train split (default) — writes results/shared_result.json with "split": "train"
+python3 examples/z3_strategy/evaluate.py --program_path examples/z3_strategy/initial.py --split train
+
+# Test holdout — writes shared_result.json and shared_result_test.json with "split": "test"
+python3 examples/z3_strategy/score_holdout.py --program_path results_<run>/best/main.py --run_dir results_<run>
+```
+
+### 4) Inspect outputs
 
 - New run artifacts are written to a `results_*` directory
 - Candidate programs, metrics, and generation outputs are stored there
