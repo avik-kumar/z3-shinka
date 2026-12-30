@@ -28,6 +28,7 @@ from run_config import (
     LOGIC,
     TEST_BENCHMARK_DIR,
     TRAIN_BENCHMARK_DIR,
+    dataset_hash_for_split,
 )
 
 TIMEOUT_MS = INSTANCE_TIMEOUT_MS
@@ -322,7 +323,10 @@ def main(
         cache_misses = metrics.get("public", {}).get("total_count", len(instances))
 
     solver_evaluation_count = cache_misses
-    dataset_hash = sha256_benchmark_dir(_BENCHMARK_DIR)
+    try:
+        dataset_hash = dataset_hash_for_split(split)
+    except (FileNotFoundError, ValueError):
+        dataset_hash = sha256_benchmark_dir(_BENCHMARK_DIR)
     shared_path = write_shared_result(
         results_dir,
         split=split,

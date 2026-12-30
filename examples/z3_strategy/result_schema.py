@@ -72,5 +72,8 @@ def write_shared_result(
     if extra:
         payload.update(extra)
     path = out_dir / "shared_result.json"
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(payload, indent=2) + "\n"
+    path.write_text(text, encoding="utf-8")
+    if split == "test":
+        (out_dir / "shared_result_test.json").write_text(text, encoding="utf-8")
     return path

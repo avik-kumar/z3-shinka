@@ -13,6 +13,7 @@ from shinka.core import EvolutionRunner, EvolutionConfig
 from shinka.database import DatabaseConfig
 from shinka.launch import LocalJobConfig
 from run_config import (
+    DATASET_ROOT,
     INSTANCE_TIMEOUT_MS,
     NUM_GENERATIONS,
     MAX_PARALLEL_JOBS,
@@ -22,8 +23,10 @@ from run_config import (
     LLM_MAX_TOKENS,
     EVAL_WALL_TIMEOUT,
     TRAIN_BENCHMARK_DIR,
+    TEST_BENCHMARK_DIR,
     apply_runtime_environment,
-    read_split_summary,
+    dataset_hash_for_split,
+    load_split_summary,
 )
 from initial import available_tactics_list, MAX_ARMS, MAX_TACTICS_PER_ARM
 
@@ -119,11 +122,10 @@ def main():
     )
     evo_config = make_evo_config(num_generations=num_generations)
 
-    summary = read_split_summary()
-    if summary:
-        print(f"dataset_split=train train_hash={summary.get('train_hash')}")
-        print(f"test_hash={summary.get('test_hash')}")
-    elif not Path(TRAIN_BENCHMARK_DIR).is_dir():
+    summary = load_split_summary()
+    train_hash = dataset_hash_for_split("train")
+    test_hash = dataset_hash_for_split("test")
+    if not Path(TRAIN_BENCHMARK_DIR).is_dir():
         print(f"WARNING: train benchmarks missing at {TRAIN_BENCHMARK_DIR}")
 
     print(f"models={LLM_MODELS}")
@@ -132,9 +134,21 @@ def main():
     print(f"max_tokens={LLM_MAX_TOKENS}")
     print(f"max_instances={args.max_instances}")
     print(f"patch_types={DEFAULT_PATCH_TYPES}")
+    print(f"patch_type_probs={DEFAULT_PATCH_TYPE_PROBS}")
     print(f"max_parallel_jobs={MAX_PARALLEL_JOBS}")
     print("embedding_model=None")
     print("eval_mode=virtual_union")
+    print("dataset_split=train")
+    print(f"dataset_root={DATASET_ROOT}")
+    print(f"train_benchmark_dir={TRAIN_BENCHMARK_DIR}")
+    print(f"test_benchmark_dir={TEST_BENCHMARK_DIR}")
+    print(f"train_hash={train_hash}")
+    print(f"test_hash={test_hash}")
+    if summary:
+        print(
+            f"split_summary train_count={summary.get('train_count')} "
+            f"test_count={summary.get('test_count')}"
+        )
 
     runner = EvolutionRunner(
         evo_config=evo_config,

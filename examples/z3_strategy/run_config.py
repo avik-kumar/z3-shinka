@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+
+from result_schema import sha256_benchmark_dir
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,10 +51,35 @@ EVAL_WALL_TIMEOUT: Optional[str] = None
 _SCRIPTS_DIR = _REPO_ROOT / "scripts"
 
 
-def read_split_summary() -> dict:
+def load_split_summary() -> dict[str, Any]:
+    """Load split_summary.json if present (written by install_qfnia_dev.py)."""
     if not SPLIT_SUMMARY_PATH.is_file():
         return {}
-    return json.loads(SPLIT_SUMMARY_PATH.read_text(encoding="utf-8"))
+    with SPLIT_SUMMARY_PATH.open(encoding="utf-8") as f:
+        return json.load(f)
+
+
+def read_split_summary() -> dict[str, Any]:
+    """Alias for load_split_summary (Phase 4 smoke logging)."""
+    return load_split_summary()
+
+
+def benchmark_dir_for_split(split: str) -> str:
+    if split == "train":
+        return TRAIN_BENCHMARK_DIR
+    if split == "test":
+        return TEST_BENCHMARK_DIR
+    raise ValueError(f"split must be 'train' or 'test', got {split!r}")
+
+
+def dataset_hash_for_split(split: str) -> str:
+    """Prefer split_summary hashes; fall back to live directory hash."""
+    summary = load_split_summary()
+    key = f"{split}_hash"
+    stored = summary.get(key)
+    if isinstance(stored, str) and stored:
+        return stored
+    return sha256_benchmark_dir(benchmark_dir_for_split(split))
 
 
 def apply_runtime_environment() -> None:
